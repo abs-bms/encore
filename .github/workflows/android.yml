@@ -48,12 +48,12 @@ jobs:
             bash android/build.sh --x86_64
           fi
           VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)"
-          cp android/out/ytm-rs.apk "encore-$VERSION-abs2-arm64.apk"
-          sha256sum "encore-$VERSION-abs2-arm64.apk" > "encore-$VERSION-abs2-arm64.apk.sha256"
+          cp android/out/ytm-rs.apk "naskusix-$VERSION-abs3-arm64.apk"
+          sha256sum "naskusix-$VERSION-abs3-arm64.apk" > "naskusix-$VERSION-abs3-arm64.apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: encore-apk
+          name: naskusix-apk
           path: |
-            encore-*-arm64.apk
-            encore-*-arm64.apk.sha256
+            naskusix-*-arm64.apk
+            naskusix-*-arm64.apk.sha256
             Cargo.lock

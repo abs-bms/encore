@@ -49,7 +49,7 @@ public class PlayerWidget extends AppWidgetProvider {
         if (m.getAppWidgetIds(me).length == 0) return;
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.player_widget);
         String title = MediaService.title();
-        v.setTextViewText(R.id.widget_title, title.isEmpty() ? "ytm-rs" : title);
+        v.setTextViewText(R.id.widget_title, title.isEmpty() ? "NasKusiX" : title);
         v.setTextViewText(R.id.widget_artist, MediaService.artist());
         Bitmap cover = MediaService.smallCover();
         if (cover != null) v.setImageViewBitmap(R.id.widget_cover, cover);

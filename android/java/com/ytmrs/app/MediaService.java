@@ -240,7 +240,7 @@ public class MediaService extends Service {
         boolean playing = state == 2;
         Notification.Builder b = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(title.isEmpty() ? "ytm-rs" : title)
+                .setContentTitle(title.isEmpty() ? "NasKusiX" : title)
                 .setContentText(artist)
                 .setLargeIcon(cover)
                 .setOngoing(playing)

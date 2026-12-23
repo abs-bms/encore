@@ -76,7 +76,7 @@ const BY_TAG: &str = "https://api.github.com/repos/exa1t/encore/releases/tags/v"
 pub const RELEASES: &str = "https://github.com/exa1t/encore/releases";
 
 /// The app's name with a version, in the update dialog.
-pub const APP_NAME: &str = if cfg!(target_os = "android") { "Encore" } else { "Aeri" };
+pub const APP_NAME: &str = if cfg!(target_os = "android") { "NasKusiX" } else { "Aeri" };
 
 /// The first argument of the staged helper (see [`apply_main`]).
 const APPLY_FLAG: &str = "--apply-update";

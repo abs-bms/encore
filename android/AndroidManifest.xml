@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.ytmrs.app"
-    android:versionCode="10"
-    android:versionName="1.2.4">
+    android:versionCode="11"
+    android:versionName="1.2.5">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -20,7 +20,7 @@
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
     <application
-        android:label="Encore"
+        android:label="NasKusiX"
         android:icon="@mipmap/ic_launcher"
         android:hasCode="true"
         android:extractNativeLibs="true"
@@ -61,7 +61,7 @@
 
         <receiver
             android:name=".PlayerWidget"
-            android:label="Encore"
+            android:label="NasKusiX"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
