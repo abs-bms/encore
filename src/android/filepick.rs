@@ -6,6 +6,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub struct FileDialog {
     exts: Vec<String>,
+    file_name: Option<String>,
 }
 
 impl FileDialog {
@@ -38,5 +39,21 @@ impl FileDialog {
     /// folder stays where it is.
     pub fn pick_folder(self) -> Option<PathBuf> {
         None
+    }
+
+    pub fn set_file_name(mut self, name: impl Into<String>) -> Self {
+        self.file_name = Some(name.into());
+        self
+    }
+
+    /// Exports land in the phone's Download folder under the suggested name; there is
+    /// no save dialog to pick another place with.
+    pub fn save_file(self) -> Option<PathBuf> {
+        let name = self.file_name?;
+        let dir = PathBuf::from("/storage/emulated/0/Download");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            return Some(dir.join(name));
+        }
+        crate::platform::app().and_then(|a| a.external_data_path()).map(|d| d.join(name))
     }
 }

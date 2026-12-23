@@ -241,7 +241,7 @@ pub(super) fn surface() -> egui::Frame {
     // A theme's own dialog fill; see-through only when what's behind is really frosted.
     let wanted = look.menu_look.dialog_alpha.unwrap_or(look.menu_look.alpha);
     let alpha = if look.glass.dialog.is_some() && crate::shader::glass_ready() { wanted } else { wanted.max(0.85) };
-    let dark = crate::preset::hex(&look.menu_color).map_or(Color32::from_gray(28), |c| theme::with_alpha(c, alpha));
+    let dark = crate::preset::colour(&look.menu_color).map_or(Color32::from_gray(28), |c| theme::with_alpha(c, alpha));
     egui::Frame::new()
         .fill(if theme::light() { theme::surface_fill() } else { dark })
         .stroke(if look.dialog_bottom_line { Stroke::NONE } else { Stroke::new(1.0, rule_color()) })
@@ -266,6 +266,9 @@ pub struct NotesDialog {
 }
 
 pub fn dialog(app: &mut App, ctx: &egui::Context) {
+    if app.move_downloads.moving() {
+        return;
+    }
     let Some(d) = app.notes_dialog.clone() else { return };
     let body = app.updater.as_ref().and_then(|u| u.notes(&d.version));
     // For a packaged copy, which can't install it itself: the new package to download,
@@ -359,6 +362,9 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
 
 /// "Updated to X" in the corner on the first launch of a new version.
 pub fn card(app: &mut App, ctx: &egui::Context) {
+    if app.move_downloads.pending() {
+        return;
+    }
     let Some(version) = app.whats_new.clone() else { return };
     let Some(md) = app.updater.as_ref().and_then(|u| u.notes(&version)) else { return };
     let (items, more) = summary(&parse(&md));

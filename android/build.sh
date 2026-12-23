@@ -38,17 +38,17 @@ done
 
 # 2. Manifest and resources (and R.java, for the Java side).
 mkdir -p "$OUT/stage/gen"
-"$BT/aapt2.exe" compile --dir android/res -o "$OUT/stage/res.zip"
-"$BT/aapt2.exe" link -o "$OUT/stage/base.apk" -I "$JAR" --manifest android/AndroidManifest.xml   --java "$OUT/stage/gen" "$OUT/stage/res.zip"
+"$BT/aapt2$EXE" compile --dir android/res -o "$OUT/stage/res.zip"
+"$BT/aapt2$EXE" link -o "$OUT/stage/base.apk" -I "$JAR" --manifest android/AndroidManifest.xml   --java "$OUT/stage/gen" "$OUT/stage/res.zip"
 
 # 3. The Java side: MainActivity and its helpers, as classes.dex.
 find android/java "$OUT/stage/gen" -name '*.java' > "$OUT/stage/sources.txt"
 javac -nowarn -Xlint:-options -source 11 -target 11 -cp "$JAR" -d "$OUT/stage/classes" @"$OUT/stage/sources.txt"
 find "$OUT/stage/classes" -name '*.class' > "$OUT/stage/classes.txt"
-"$BT/d8.bat" --release --min-api 26 --lib "$JAR" --output "$OUT/stage/dex" @"$OUT/stage/classes.txt"
+"$BT/d8$BAT" --release --min-api 26 --lib "$JAR" --output "$OUT/stage/dex" @"$OUT/stage/classes.txt"
 
 # 4. Code and libraries into the APK.
-python - "$OUT/stage" "$ANDROID_NDK_HOME" "${TARGETS[@]}" <<'EOF'
+"${PYTHON:-python3}" - "$OUT/stage" "$ANDROID_NDK_HOME" "${TARGETS[@]}" <<'EOF'
 import sys, zipfile, shutil, os, glob
 stage, ndk, targets = sys.argv[1], sys.argv[2], sys.argv[3:]
 abi = {'aarch64-linux-android': 'arm64-v8a', 'x86_64-linux-android': 'x86_64'}
@@ -68,11 +68,17 @@ EOF
 # 5. Align and sign. The key is made once, kept in android/ (not committed): keep it, as
 #    Android only installs an update signed with the same key.
 KEY=android/ytm-rs.keystore
+# The keystore password comes from the environment, never from this script: whoever
+# holds the keystore file and a password printed here could sign as this app.
+if [[ -z "${YTM_KEYSTORE_PASSWORD:-}" ]]; then
+  echo "Set YTM_KEYSTORE_PASSWORD (the password for $KEY; a new keystore is made with it on first build)." >&2
+  exit 1
+fi
 if [[ ! -f "$KEY" ]]; then
-  keytool -genkeypair -keystore "$KEY" -storepass ytm-rs-local -keypass ytm-rs-local -alias ytm-rs \
+  keytool -genkeypair -keystore "$KEY" -storepass "$YTM_KEYSTORE_PASSWORD" -keypass "$YTM_KEYSTORE_PASSWORD" -alias ytm-rs \
     -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=ytm-rs local build" -noprompt
 fi
-"$BT/zipalign.exe" -f -p 4 "$OUT/stage/unaligned.apk" "$OUT/stage/aligned.apk"
-"$BT/apksigner.bat" sign --ks "$KEY" --ks-pass pass:ytm-rs-local --ks-key-alias ytm-rs \
+"$BT/zipalign$EXE" -f -p 4 "$OUT/stage/unaligned.apk" "$OUT/stage/aligned.apk"
+"$BT/apksigner$BAT" sign --ks "$KEY" --ks-pass "pass:$YTM_KEYSTORE_PASSWORD" --ks-key-alias ytm-rs \
   --out "$OUT/ytm-rs.apk" "$OUT/stage/aligned.apk"
 echo "Built $OUT/ytm-rs.apk ($(du -h "$OUT/ytm-rs.apk" | cut -f1))"

@@ -272,6 +272,13 @@ fn sort_rows(rows: &mut [usize], tracks: &[Track], sort: Sort) {
     }
 }
 
+/// Lowercase without accents, so "Été" sorts among the e's.
+pub(super) fn fold(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    use unicode_normalization::char::is_combining_mark;
+    s.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
+}
+
 /// The rows a Shift-click picks: from `from` to `to` in the order on screen (`shown`, or
 /// the whole list when that's `None`). Just `to` when `from` isn't on show.
 pub fn run(shown: Option<&[usize]>, from: usize, to: usize) -> Vec<usize> {
@@ -291,6 +298,9 @@ pub(super) fn has_words(text: &str, query: &str) -> bool {
 
 /// Every word (folded) is somewhere in the song's title, artists or album, accents aside.
 fn matches(t: &Track, words: &[&str]) -> bool {
+    if words.is_empty() {
+        return true;
+    }
     let title = fold(&t.title);
     let artists: Vec<String> = t.artists.iter().map(|a| fold(&a.name)).collect();
     let album = t.album.as_ref().map(|a| fold(&a.name));

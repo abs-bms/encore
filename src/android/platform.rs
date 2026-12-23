@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crossbeam_channel::Sender;
-use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
+use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
 use jni::sys::{jint, jlong};
 use jni::{JNIEnv, JavaVM};
 
@@ -311,4 +311,24 @@ pub fn move_to_back() {
     if let Err(e) = with_activity(|env, activity| env.call_method(activity, "moveToBack", "()V", &[]).map(drop)) {
         log::warn!("couldn't go to the home screen: {e:#}");
     }
+}
+
+/// Seals a secret with the Android Keystore key (MainActivity.sealSecret): AES-GCM,
+/// IV in front. The key never leaves the Keystore, so the file it lands in
+/// (src/vault.rs) is useless off this phone.
+pub fn seal_secret(plain: &[u8]) -> anyhow::Result<Vec<u8>> {
+    secret_cipher("sealSecret", plain)
+}
+
+/// Opens what `seal_secret` sealed.
+pub fn unseal_secret(sealed: &[u8]) -> anyhow::Result<Vec<u8>> {
+    secret_cipher("unsealSecret", sealed)
+}
+
+fn secret_cipher(method: &str, input: &[u8]) -> anyhow::Result<Vec<u8>> {
+    with_activity(|env, activity| {
+        let bytes = env.byte_array_from_slice(input)?;
+        let out = env.call_method(activity, method, "([B)[B", &[(&bytes).into()])?.l()?;
+        env.convert_byte_array(JByteArray::from(out))
+    })
 }

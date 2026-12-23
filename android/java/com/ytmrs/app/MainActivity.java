@@ -31,6 +31,13 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 
 /**
  * The app's one screen. NativeActivity hands the window to the Rust side (android_main in
@@ -54,6 +61,42 @@ public class MainActivity extends NativeActivity {
     private static final int SIGNED_IN = 0, CANCELLED = 1, FAILED = 2;
 
     private long pickToken;
+
+    // Secrets (sign-in cookies) sealed with a key that never leaves the Android
+    // Keystore: AES-GCM, the IV in front of the ciphertext. Called from Rust
+    // (src/android/platform.rs) through src/vault.rs.
+    private SecretKey secretKey() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (ks.containsAlias("ytm-rs-vault")) {
+            return ((KeyStore.SecretKeyEntry) ks.getEntry("ytm-rs-vault", null)).getSecretKey();
+        }
+        KeyGenerator gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        gen.init(new KeyGenParameterSpec.Builder("ytm-rs-vault",
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build());
+        return gen.generateKey();
+    }
+
+    public byte[] sealSecret(byte[] plain) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey());
+        byte[] iv = cipher.getIV();
+        byte[] body = cipher.doFinal(plain);
+        byte[] out = new byte[iv.length + body.length];
+        System.arraycopy(iv, 0, out, 0, iv.length);
+        System.arraycopy(body, 0, out, iv.length, body.length);
+        return out;
+    }
+
+    public byte[] unsealSecret(byte[] sealed) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(),
+                new GCMParameterSpec(128, sealed, 0, 12));
+        return cipher.doFinal(sealed, 12, sealed.length - 12);
+    }
     private KeyboardView keyboardView;
 
     @Override

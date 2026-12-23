@@ -1,0 +1,56 @@
+name: Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      x86_64:
+        description: Also build x86_64 (emulator test)
+        type: boolean
+        default: true
+  push:
+    branches: ["abs/**"]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Rust Android targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.1.0" "ndk;27.2.12479018"
+      - name: Build APK
+        env:
+          # A configured secret signs every build with the same key. Without one the
+          # keystore is made fresh in the runner with a random password: a test
+          # signature, good for trying the app, not for updating an installed copy.
+          KEYSTORE_PASSWORD: ${{ secrets.ENCORE_KEYSTORE_PASSWORD }}
+          WITH_X86_64: ${{ inputs.x86_64 }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            KEYSTORE_PASSWORD="$(head -c 24 /dev/urandom | base64)"
+            echo "::add-mask::$KEYSTORE_PASSWORD"
+            echo "No ENCORE_KEYSTORE_PASSWORD secret: signing with an ephemeral test key."
+          fi
+          export YTM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+          if [ "$WITH_X86_64" = "false" ]; then
+            bash android/build.sh
+          else
+            bash android/build.sh --x86_64
+          fi
+          VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)"
+          cp android/out/ytm-rs.apk "encore-$VERSION-abs1-arm64.apk"
+          sha256sum "encore-$VERSION-abs1-arm64.apk" > "encore-$VERSION-abs1-arm64.apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encore-apk
+          path: |
+            encore-*-arm64.apk
+            encore-*-arm64.apk.sha256
+            Cargo.lock
