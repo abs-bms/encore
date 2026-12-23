@@ -10,8 +10,6 @@ use egui::{Rect, Sense, Ui, Vec2, pos2, vec2};
 
 use super::widgets::{icon_at, named};
 use super::{LibTab, Page};
-// Lowercase without accents, so "Été" sorts among the e's and "son tung" finds "Sơn Tùng".
-use crate::i18n::fold;
 use crate::model::{Card, Track};
 use crate::theme::{self, icon};
 
@@ -272,11 +270,10 @@ fn sort_rows(rows: &mut [usize], tracks: &[Track], sort: Sort) {
     }
 }
 
-/// Lowercase without accents, so "Été" sorts among the e's.
+/// Lowercase without accents, so "Été" sorts among the e's and "son tung" finds
+/// "Sơn Tùng" (the đ has no accent to drop, so i18n::fold makes it a d by hand).
 pub(super) fn fold(s: &str) -> String {
-    use unicode_normalization::UnicodeNormalization;
-    use unicode_normalization::char::is_combining_mark;
-    s.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
+    crate::i18n::fold(s)
 }
 
 /// The rows a Shift-click picks: from `from` to `to` in the order on screen (`shown`, or

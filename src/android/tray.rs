@@ -30,8 +30,12 @@ impl std::error::Error for Unsupported {}
 pub struct Tray;
 
 impl Tray {
-    pub fn new(_icon: &crate::appicon::Variant, _wake: impl Fn() + Send + Sync + Clone + 'static) -> anyhow::Result<Self> {
+    pub fn new(_icon: &crate::appicon::Variant, _wait: bool, _wake: impl Fn() + Send + Sync + Clone + 'static) -> anyhow::Result<Self> {
         Err(Unsupported("Android has no system tray; the notification controls play instead.".into()).into())
+    }
+
+    pub fn visible(&self) -> bool {
+        false
     }
 
     pub fn set_shown(&mut self, _shown: bool) {}
@@ -42,3 +46,10 @@ impl Tray {
 pub fn take() -> Vec<Cmd> {
     Vec::new()
 }
+
+/// No tray menu to be in the middle of.
+pub fn interacting() -> bool {
+    false
+}
+
+pub fn finish_interaction() {}
