@@ -4003,6 +4003,12 @@ pub fn phone(ctx: &egui::Context) -> bool {
     cfg!(target_os = "android") && ctx.content_rect().width() < 600.0
 }
 
+/// Touch-first (Android): there is no pointer to hover with, so controls the desktop
+/// reveals on hover or hides while the pointer rests stay up, and targets grow.
+pub fn touch() -> bool {
+    cfg!(target_os = "android")
+}
+
 /// The phone's tab bar's height, when it's shown.
 pub fn tabs_h(ctx: &egui::Context) -> f32 {
     if phone(ctx) { shell::TABS_H } else { 0.0 }

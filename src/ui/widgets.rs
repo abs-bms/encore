@@ -818,7 +818,9 @@ pub fn chip_at_least(ui: &mut Ui, label: &str, selected: bool, width: f32) -> Re
 pub fn default_chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let look = crate::preset::get(crate::preset::DEFAULT_ID);
     let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(13.5), Color32::PLACEHOLDER);
-    let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + 28.0, 34.0), Sense::click());
+    // Touch: a finger's target tall, as now playing's phone header lays them out.
+    let (pad, h) = if super::touch() { (32.0, 48.0) } else { (28.0, 34.0) };
+    let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + pad, h), Sense::click());
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
     let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
@@ -1291,17 +1293,20 @@ pub fn card_sized(ui: &mut Ui, c: &Card, size: Vec2, wide: bool, liked: bool, pi
         equalizer(ui, Rect::from_center_size(img.center(), Vec2::splat((img.width() * 0.3).min(56.0))), ui.input(|i| i.time), true, Color32::WHITE);
     }
     let h = if active.is_some() { 1.0 } else { h };
+    // Touch: the play button stays up (the cover's lift and dimming above still
+    // follow the pointer, which a finger only gives while it presses).
+    let play_h = if super::touch() { 1.0 } else { h };
     let mut play_hit = false;
-    if h > 0.01 {
-        let play_px = cl.play_px.max(32.0);
+    if play_h > 0.01 {
+        let play_px = cl.play_px.max(if super::touch() { 44.0 } else { 32.0 });
         let center = if cl.play_center {
             img.center()
         } else if c.round {
             // On the circle's diagonal, far enough in that the whole button stays inside it.
             let d = (img.width().min(img.height()) / 2.0 - play_px / 2.0 - 6.0).max(0.0);
-            img.center() + Vec2::splat(d * std::f32::consts::FRAC_1_SQRT_2) + vec2(0.0, 8.0 * (1.0 - h))
+            img.center() + Vec2::splat(d * std::f32::consts::FRAC_1_SQRT_2) + vec2(0.0, 8.0 * (1.0 - play_h))
         } else {
-            img.right_bottom() + vec2(-30.0, -30.0 + 8.0 * (1.0 - h))
+            img.right_bottom() + vec2(-30.0, -30.0 + 8.0 * (1.0 - play_h))
         };
         let prect = Rect::from_center_size(center, Vec2::splat(play_px));
         let p = ui.interact(prect, resp.id.with("play"), Sense::click());
@@ -1310,21 +1315,21 @@ pub fn card_sized(ui: &mut Ui, c: &Card, size: Vec2, wide: bool, liked: bool, pi
         let p = named(p, &label).on_hover_cursor(egui::CursorIcon::PointingHand);
         let ph = theme::anim_bool(ui.ctx(), p.id.with("h"), p.hovered(), 0.12);
         let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
-        let rest_a = egui::lerp(cl.play_alpha..=cl.play_hover_alpha.unwrap_or(cl.play_alpha), ph) * h;
+        let rest_a = egui::lerp(cl.play_alpha..=cl.play_hover_alpha.unwrap_or(cl.play_alpha), ph) * play_h;
         let back = crate::preset::colour_or(&cl.play_color, accent).map_or(theme::shade(rest_a), |c| theme::with_alpha(c, rest_a));
         let back = if cl.play_hover_accent { theme::lerp_color(back, accent, ph) } else { back };
         if let Some(g) = look.glass.card_play {
-            crate::shader::frost(ui.painter(), Rect::from_center_size(center, prect.size() + Vec2::splat(4.0 * ph)), crate::shader::Frost { look: g, radius: 999.0, opacity: h, fade: 0.0 });
+            crate::shader::frost(ui.painter(), Rect::from_center_size(center, prect.size() + Vec2::splat(4.0 * ph)), crate::shader::Frost { look: g, radius: 999.0, opacity: play_h, fade: 0.0 });
         }
         let play_r = (prect.width() / 2.0 + 2.0 * ph) * (1.0 + (cl.play_hover_scale - 1.0) * ph);
         if !cl.play_bare {
             ui.painter().circle_filled(center, play_r, back);
         }
         if cl.play_ring > 0.0 {
-            ui.painter().circle_stroke(center, play_r - 0.5, egui::Stroke::new(1.0, theme::with_alpha(Color32::WHITE, cl.play_ring * h)));
+            ui.painter().circle_stroke(center, play_r - 0.5, egui::Stroke::new(1.0, theme::with_alpha(Color32::WHITE, cl.play_ring * play_h)));
         }
         let glyph_c = crate::preset::colour_or(&cl.play_glyph_color, accent).unwrap_or(Color32::WHITE);
-        play_pause_glyph(ui, center, cl.play_glyph_px * (1.0 + (cl.play_hover_scale - 1.0) * ph), theme::with_alpha(glyph_c, h), playing);
+        play_pause_glyph(ui, center, cl.play_glyph_px * (1.0 + (cl.play_hover_scale - 1.0) * ph), theme::with_alpha(glyph_c, play_h), playing);
         play_hit = p.clicked();
     }
     let tcolor = theme::text();
@@ -1340,7 +1345,7 @@ pub fn card_sized(ui: &mut Ui, c: &Card, size: Vec2, wide: bool, liked: bool, pi
     }
     linked_text(ui, pos2(rect.left() + mark_w, sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::with_alpha(theme::text_dim(), cl.subtitle_alpha), width - 36.0 - mark_w, acts);
     // On the subtitle line, whose width leaves room for it, so a two-line title never sits under it.
-    let more_rect = Rect::from_center_size(pos2(rect.right() - 16.0, sub_y + 8.0), Vec2::splat(30.0));
+    let more_rect = Rect::from_center_size(pos2(rect.right() - 16.0, sub_y + 8.0), Vec2::splat(if super::touch() { 44.0 } else { 30.0 }));
     let more = more_button(ui, more_rect, resp.id.with("more"), crate::tr!("ui-options"));
     let behavior = if matches!(c.target, Target::Song(_)) { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
     menu_popup(&more).close_behavior(behavior).show(|ui| card_menu_contents(ui, c, liked, pin, acts));
@@ -2373,7 +2378,7 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
     let rating = rating.filter(|r| show_rating && (*r != SongRating::Indifferent || like_on_hover));
     let opacity = if o.hidden { 0.45 } else if dimmed { 0.58 } else { 1.0 };
     let dur_w = row_duration_width(o.dur_w, o.queue_remove.is_some());
-    let rating_w = if show_rating { 28.0 } else { 0.0 };
+    let rating_w = if show_rating { if super::touch() { 40.0 } else { 28.0 } } else { 0.0 };
     // Picking: the cover (left 54 px) plays, the rest of the row picks.
     let hit_left = if o.pick && o.number.is_none() { rect.left() + 54.0 } else { rect.left() };
     let hit_rect = Rect::from_min_max(pos2(hit_left, rect.top()), pos2(rect.right() - 42.0, rect.bottom()));
@@ -2452,9 +2457,12 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
         if bars {
             ui.painter().rect_filled(img, tr, theme::shade(0.45));
             equalizer(ui, img.shrink(10.0), o.time, bars_on, Color32::WHITE);
-        } else if h > 0.0 {
-            ui.painter().rect_filled(img, tr, theme::shade(rl.image_dim * h));
-            play_triangle(ui, img.center(), 7.0, theme::with_alpha(Color32::WHITE, h));
+        } else if h > 0.0 || super::touch() {
+            // Touch: the triangle stays on the cover, so the row reads as playable
+            // without a hover to reveal it.
+            let a = if super::touch() { h.max(0.85) } else { h };
+            ui.painter().rect_filled(img, tr, theme::shade(rl.image_dim * a));
+            play_triangle(ui, img.center(), 7.0, theme::with_alpha(Color32::WHITE, a));
         }
         x += rl.thumb_px + 14.0;
         img
@@ -2543,12 +2551,13 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
             SongRating::Dislike => crate::tr!("ui-remove-dislike"),
             SongRating::Indifferent => crate::tr!("ui-like-song"),
         };
-        let slot = Rect::from_center_size(pos2(text_right + rating_w / 2.0, cy), Vec2::splat(26.0));
+        let slot = Rect::from_center_size(pos2(text_right + rating_w / 2.0, cy), Vec2::splat(if super::touch() { 40.0 } else { 26.0 }));
         let button = named(ui.interact(slot, base.id.with(("rating", label)), Sense::click()), label)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let gesture = super::ratings::like_gesture(ui, &button, super::ratings::rating_id(t), rating == SongRating::Like, None);
         let highlighted = button.hovered() || button.has_focus();
-        if rating != SongRating::Indifferent || hovered || button.has_focus() {
+        // Touch: the heart stays up; there is no hover to reveal it.
+        if rating != SongRating::Indifferent || hovered || super::touch() || button.has_focus() {
             if rating == SongRating::Dislike {
                 if highlighted && theme::light() {
                     ui.painter().circle_filled(slot.center(), 11.0, theme::shade(0.68));
@@ -2580,9 +2589,9 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
     }
     // Not `hovered`: the queue's drag grip counts as dragged from the press, which would hide
     // the × before the click lands. The queue leaves it out once a drag has really started.
-    match o.queue_remove.filter(|_| pointer_on(&base)) {
+    match o.queue_remove.filter(|_| pointer_on(&base) || super::touch()) {
         Some(i) => {
-            let x = Rect::from_center_size(pos2(right - 14.0, cy), Vec2::splat(28.0));
+            let x = Rect::from_center_size(pos2(right - 14.0, cy), Vec2::splat(if super::touch() { 40.0 } else { 28.0 }));
             let xr = named(ui.interact(x, base.id.with("rm"), Sense::click()), crate::tr!("ui-remove-queue")).on_hover_cursor(egui::CursorIcon::PointingHand);
             if xr.hovered() {
                 ui.painter().circle_filled(x.center(), 14.0, theme::glass(0.16));
@@ -2598,11 +2607,12 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
             }
         }
     }
-    let more_rect = Rect::from_center_size(pos2(rect.right() - 20.0, cy), Vec2::splat(30.0));
+    let more_rect = Rect::from_center_size(pos2(rect.right() - 20.0, cy), Vec2::splat(if super::touch() { 44.0 } else { 30.0 }));
     // Hidden at rest in some themes, not gone: it's there on hover, and right click opens the same menu.
+    // Touch has neither, so it stays up there.
     let more_id = base.id.with("more");
     let open_id = more_id.with("open");
-    if !rl.hover_menu || hovered || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false)) {
+    if !rl.hover_menu || hovered || super::touch() || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false)) {
         let more = more_button(ui, more_rect, more_id, crate::tr!("ui-song-options"));
         menu_popup(&more).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| song_menu(ui, t, None, o.liked, o.remove.as_ref(), o.queue_remove, acts));
         if rl.hover_menu {

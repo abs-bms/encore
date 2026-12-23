@@ -117,7 +117,7 @@ fn behind_panel(app: &App, ctx: &egui::Context, area: Rect, now: f64) -> Option<
     let track = app.current()?;
     // A video takes the middle instead of the cover.
     let vis = if app.shown_video().is_some() { 1.0 } else { 1.0 - panel_motion(app, ctx, &track.id, app.no_lyrics(), now).art_vis };
-    let (_, content) = np_rects(area, app.fullscreen);
+    let (_, content) = np_rects(area, app.fullscreen, super::phone(ctx));
     Some(BehindPanel { beside: content_wide(ctx, content), vis })
 }
 
@@ -341,13 +341,15 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     let area = ui.max_rect();
     let video = app.shown_video().cloned();
     let video_mode = video.is_some();
-    let (header, content) = np_rects(area, app.fullscreen);
+    let phone = super::phone(ui.ctx());
+    let (header, content) = np_rects(area, app.fullscreen, phone);
     // Decided every frame, a video's too, so what it was is never one from before a resize.
     let wide = content_wide(ui.ctx(), content);
     let video_lyrics = video_mode && look.now_playing.video_lyrics && !app.no_lyrics() && wide;
     let no_lyrics = app.no_lyrics() || (video_mode && !video_lyrics);
     // In some themes full screen's header leaves until the pointer moves. It comes back at once, and for the keyboard too.
-    let hide = look.now_playing.header_autohide && app.fullscreen;
+    // On touch there is no pointer to bring it back with, so it stays.
+    let hide = look.now_playing.header_autohide && app.fullscreen && !super::touch();
     let moved_id = egui::Id::unique("np-pointer-moved");
     if hide {
         let moving = ui.input(|i| i.pointer.delta() != Vec2::ZERO || !i.events.is_empty());
@@ -383,7 +385,9 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     let switch = look.now_playing.show_video_switch
         && super::playback::shows_video_switch(songs_only, app.video_choice(), track.has_video(), app.playing_as().is_some(), song_video_found, app.jam.active());
     // Keep the switch in place. Only give up its space while the sliding controls cover it.
-    let switch_at = switch.then(|| song_video_switch_at(app, ui, header).0);
+    // On a phone the header is two rows; the switch sits in the first of them.
+    let switch_header = if phone { Rect::from_min_size(header.min, vec2(header.width(), PHONE_HEADER_ROW)) } else { header };
+    let switch_at = switch.then(|| song_video_switch_at(app, ui, switch_header).0);
     // Its actions (like, download, share…) are for what's heard: a song version
     // standing in for the music video.
     let heard = app.playing_track().cloned().unwrap_or_else(|| track.clone());
@@ -401,7 +405,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
         classic_header(app, ui, header, &heard, lyrics_menu, no_lyrics, video_mode, switch_at)
     };
     if switch && clears_switch(extras, switch_at) {
-        song_video_switch(app, ui, header);
+        song_video_switch(app, ui, switch_header);
     }
 }
 
@@ -413,6 +417,9 @@ fn extras_hovered(pointer: Option<egui::Pos2>, near: Rect, switch_at: Option<Rec
 
 #[allow(clippy::too_many_arguments)]
 fn classic_header(app: &mut App, ui: &mut Ui, header: Rect, heard: &crate::model::Track, lyrics_menu: bool, no_lyrics: bool, video_mode: bool, switch_at: Option<Rect>) -> Rect {
+    if super::phone(ui.ctx()) {
+        return phone_header(app, ui, header, heard, lyrics_menu, no_lyrics, video_mode, switch_at);
+    }
     // Its own id: the covers and cards drawn before it come and go, which would shift its buttons' ids (and lose focus).
     let mut hui = ui.new_child(egui::UiBuilder::new().scope_id(egui::Id::unique("np-header")).max_rect(header).layout(egui::Layout::left_to_right(egui::Align::Center)));
     // macOS: past the traffic lights, which stay over now playing.
@@ -437,7 +444,8 @@ fn classic_header(app: &mut App, ui: &mut Ui, header: Rect, heard: &crate::model
         let (full_w, focused, open) = ui.ctx().data(|d| d.get_temp::<(f32, bool, bool)>(id)).unwrap_or((220.0, false, false));
         // Around the ⋯ button and where they'll show, a little below the header too.
         let near = Rect::from_min_max(pos2(ui.cursor().right() - full_w - 48.0, header.top()), pos2(menu_right + 24.0, header.bottom() + 24.0));
-        let hovered = extras_hovered(ui.input(|i| i.pointer.hover_pos()), near, switch_at, open);
+        // Touch has no hover to bring them out with: they stay up.
+        let hovered = super::touch() || extras_hovered(ui.input(|i| i.pointer.hover_pos()), near, switch_at, open);
         let t = theme::anim_bool(ui.ctx(), "np-header-extras", hovered || focused, 0.2);
         if t <= 0.0 {
             ui.ctx().data_mut(|d| d.insert_temp(id, (full_w, false, false)));
@@ -471,7 +479,7 @@ fn notch_header(app: &mut App, ui: &mut Ui, heard: &crate::model::Track, lyrics_
     // they were last frame.
     let state_id = egui::Id::unique("np-notch-extras");
     let (full_w, focused, near, menu_open, shown) = ui.ctx().data(|d| d.get_temp::<(f32, bool, Rect, bool, f32)>(state_id)).unwrap_or((220.0, false, Rect::NOTHING, false, 0.0));
-    let hovered = extras_hovered(ui.input(|i| i.pointer.hover_pos()), near, switch_at, shown > 0.0);
+    let hovered = super::touch() || extras_hovered(ui.input(|i| i.pointer.hover_pos()), near, switch_at, shown > 0.0);
     let want = hovered || focused || menu_open;
     // The notch makes room first and they fade in once it has; going, they fade out
     // first and then it closes up. Nothing shows half cut off by its edge.
@@ -516,69 +524,139 @@ fn header_extras(app: &mut App, ui: &mut Ui, full_w: f32, t: f32, alpha: f32, co
     if compact {
         ui.spacing_mut().item_spacing.x = 4.0;
     }
-    let chip = |ui: &mut Ui, label: &str, on: bool| if compact { super::titlebar::notch_chip(ui, label, on) } else { widgets::default_chip(ui, label, on) };
     let (g, name) = if app.fullscreen { (icon::SHRINK, crate::tr!("player-exit-full-screen")) } else { (icon::EXPAND, crate::tr!("player-full-screen")) };
-    let fs_btn = if compact { super::titlebar::notch_button(ui, g, 15.0, name, false) } else { icon_button(ui, g, 18.0, name, false) };
+    // Touch: a finger's target (the glyph plus its 16), not a cursor's.
+    let fs_btn = if compact { super::titlebar::notch_button(ui, g, 15.0, name, false) } else { icon_button(ui, g, if super::touch() { 32.0 } else { 18.0 }, name, false) };
     if fs_btn.clicked() {
         let fs = !app.fullscreen;
         app.set_fullscreen(ui.ctx(), fs);
     }
     ui.add_space(if compact { 2.0 } else { 8.0 });
     let mut focused = fs_btn.has_focus();
-    // Clicking the active chip again turns it off, leaving just the artwork. These look
-    // the same in every theme.
-    // Comments, rightmost of the three (right to left: drawn first), with Settings ›
-    // Playback › Show comments on.
-    if !app.show_comments && app.np_tab == NpTab::Comments {
-        app.np_tab = NpTab::Art;
-    }
-    let com = app.show_comments.then(|| chip(ui, crate::tr!("player-comments"), app.np_tab == NpTab::Comments));
-    if com.as_ref().is_some_and(|c| c.clicked()) {
-        app.np_tab = if app.np_tab == NpTab::Comments { NpTab::Art } else { NpTab::Comments };
-    }
-    let rel = chip(ui, crate::tr!("player-related"), app.np_tab == NpTab::Related);
-    if rel.clicked() {
-        app.np_tab = if app.np_tab == NpTab::Related { NpTab::Art } else { NpTab::Related };
-    }
-    let up = chip(ui, crate::tr!("ui-up-next"), app.np_tab == NpTab::UpNext);
-    if up.clicked() {
-        app.toggle_queue();
-    }
-    // A song without lyrics: the chip is off and does nothing, but the choice stays
-    // Lyrics so the next song that has them shows them.
-    let lyr = ui.scope(|ui| {
-        if no_lyrics {
-            ui.disable();
-            ui.multiply_opacity(0.45);
-        }
-        chip(ui, crate::tr!("settings-lyrics"), app.np_tab == NpTab::Lyrics && !no_lyrics).on_disabled_hover_text(if video_mode { crate::tr!("player-video-lyrics") } else { crate::tr!("player-no-lyrics") })
-    });
-    if lyr.inner.clicked() {
-        app.np_tab = if app.np_tab == NpTab::Lyrics { NpTab::Art } else { NpTab::Lyrics };
-    }
-    focused |= up.has_focus() || rel.has_focus() || lyr.inner.has_focus() || com.is_some_and(|c| c.has_focus());
-    // Sing, left of Lyrics: songs with lyrics or not.
-    focused |= super::sing::chip(app, ui, compact);
+    focused |= tab_chips(app, ui, compact, no_lyrics, video_mode, true);
     // Leftmost, and quieter than the tabs: what the audio playing is. A click opens Song info.
     // Left out where the window is too narrow for it beside the Song/Video switch (Song
     // info's Audio row still says it). The layout is where everything ends up slid out,
     // so this doesn't change as they slide.
+    focused |= quality_pill_button(app, ui, compact, switch_at, true);
+    (ui.min_rect().width(), focused)
+}
+
+/// Sing, Lyrics, Up next, Related (and Comments, with Settings › Playback › Show
+/// comments on), in the order `ui`'s layout wants them drawn: right to left in the
+/// sliding header extras, left to right in the phone's second header row. Clicking
+/// the active chip again turns it off, leaving just the artwork. Whether one has
+/// keyboard focus.
+fn tab_chips(app: &mut App, ui: &mut Ui, compact: bool, no_lyrics: bool, video_mode: bool, rtl: bool) -> bool {
+    let chip = |ui: &mut Ui, label: &str, on: bool| if compact { super::titlebar::notch_chip(ui, label, on) } else { widgets::default_chip(ui, label, on) };
+    if !app.show_comments && app.np_tab == NpTab::Comments {
+        app.np_tab = NpTab::Art;
+    }
+    // 0 Sing, 1 Lyrics, 2 Up next, 3 Related, 4 Comments.
+    let order: [usize; 5] = if rtl { [4, 3, 2, 1, 0] } else { [0, 1, 2, 3, 4] };
+    let mut focused = false;
+    for which in order {
+        match which {
+            0 => focused |= super::sing::chip(app, ui, compact),
+            1 => {
+                // A song without lyrics: the chip is off and does nothing, but the choice stays
+                // Lyrics so the next song that has them shows them.
+                let lyr = ui.scope(|ui| {
+                    if no_lyrics {
+                        ui.disable();
+                        ui.multiply_opacity(0.45);
+                    }
+                    chip(ui, crate::tr!("settings-lyrics"), app.np_tab == NpTab::Lyrics && !no_lyrics).on_disabled_hover_text(if video_mode { crate::tr!("player-video-lyrics") } else { crate::tr!("player-no-lyrics") })
+                });
+                if lyr.inner.clicked() {
+                    app.np_tab = if app.np_tab == NpTab::Lyrics { NpTab::Art } else { NpTab::Lyrics };
+                }
+                focused |= lyr.inner.has_focus();
+            }
+            2 => {
+                let up = chip(ui, crate::tr!("ui-up-next"), app.np_tab == NpTab::UpNext);
+                if up.clicked() {
+                    app.toggle_queue();
+                }
+                focused |= up.has_focus();
+            }
+            3 => {
+                let rel = chip(ui, crate::tr!("player-related"), app.np_tab == NpTab::Related);
+                if rel.clicked() {
+                    app.np_tab = if app.np_tab == NpTab::Related { NpTab::Art } else { NpTab::Related };
+                }
+                focused |= rel.has_focus();
+            }
+            _ => {
+                let com = app.show_comments.then(|| chip(ui, crate::tr!("player-comments"), app.np_tab == NpTab::Comments));
+                if com.as_ref().is_some_and(|c| c.clicked()) {
+                    app.np_tab = if app.np_tab == NpTab::Comments { NpTab::Art } else { NpTab::Comments };
+                }
+                focused |= com.is_some_and(|c| c.has_focus());
+            }
+        }
+    }
+    focused
+}
+
+/// The quality pill (what the audio playing is), opening Song info: left out where
+/// it would touch the Song/Video switch at `switch_at`. `rtl`: the pill is drawn
+/// into a right-to-left row, so its place is measured from the cursor's right.
+/// Whether it has keyboard focus.
+fn quality_pill_button(app: &mut App, ui: &mut Ui, compact: bool, switch_at: Option<Rect>, rtl: bool) -> bool {
     let heard = app.playing_track().cloned();
     let space = if compact { 2.0 } else { 6.0 };
-    if let Some(t) = heard
-        && let Some(info) = app.stream_info_for(&t.id)
-        && let Some(label) = info.short()
-        && clears_switch(Rect::from_x_y_ranges((ui.cursor().right() - space - quality_pill_size(ui, &label, compact).x)..=ui.cursor().right() - space, ui.max_rect().y_range()), switch_at)
-    {
-        ui.add_space(space);
-        let details = [info.full(), Some(info.origin_label())].into_iter().flatten().collect::<Vec<_>>().join("\n");
-        let pill = quality_pill(ui, &label, compact).on_hover_text(format!("{details}\n{}", crate::tr!("ui-audio-more")));
-        if pill.clicked() {
-            app.actions.push(Action::SongInfo(t));
-        }
-        focused |= pill.has_focus();
+    let Some(t) = heard else { return false };
+    let Some(info) = app.stream_info_for(&t.id) else { return false };
+    let Some(label) = info.short() else { return false };
+    let w = quality_pill_size(ui, &label, compact).x;
+    let at = if rtl {
+        Rect::from_x_y_ranges((ui.cursor().right() - space - w)..=ui.cursor().right() - space, ui.max_rect().y_range())
+    } else {
+        Rect::from_x_y_ranges((ui.cursor().left() + space)..=ui.cursor().left() + space + w, ui.max_rect().y_range())
+    };
+    if !clears_switch(at, switch_at) {
+        return false;
     }
-    (ui.min_rect().width(), focused)
+    ui.add_space(space);
+    let details = [info.full(), Some(info.origin_label())].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let pill = quality_pill(ui, &label, compact).on_hover_text(format!("{details}\n{}", crate::tr!("ui-audio-more")));
+    if pill.clicked() {
+        app.actions.push(Action::SongInfo(t));
+    }
+    pill.has_focus()
+}
+
+/// The phone's now-playing header, two rows and always up: close, the quality pill,
+/// full screen and the ⋯ menu, then the tab chips under them. Nothing here waits
+/// for a hover a finger can't give, and every target is a finger's size. The
+/// Song/Video switch keeps the first row's middle (the pill gives way to it).
+#[allow(clippy::too_many_arguments)]
+fn phone_header(app: &mut App, ui: &mut Ui, header: Rect, heard: &crate::model::Track, lyrics_menu: bool, no_lyrics: bool, video_mode: bool, switch_at: Option<Rect>) -> Rect {
+    let row1 = Rect::from_min_size(header.min, vec2(header.width(), PHONE_HEADER_ROW));
+    let row2 = Rect::from_min_size(pos2(header.left(), header.top() + PHONE_HEADER_ROW + 8.0), vec2(header.width(), PHONE_HEADER_ROW));
+    let mut top = ui.new_child(egui::UiBuilder::new().scope_id(egui::Id::unique("np-header")).max_rect(row1).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    if icon_button(&mut top, icon::CHEVRON_DOWN, 32.0, crate::tr!("ui-close-now-playing"), false).clicked() {
+        app.np_open = false;
+        if app.fullscreen {
+            app.set_fullscreen(ui.ctx(), false);
+        }
+    }
+    top.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        options_menu(app, ui, heard, lyrics_menu, false);
+        let (g, name) = if app.fullscreen { (icon::SHRINK, crate::tr!("player-exit-full-screen")) } else { (icon::EXPAND, crate::tr!("player-full-screen")) };
+        if icon_button(ui, g, 32.0, name, false).clicked() {
+            let fs = !app.fullscreen;
+            app.set_fullscreen(ui.ctx(), fs);
+        }
+        quality_pill_button(app, ui, false, switch_at, true);
+    });
+    let mut tabs = ui.new_child(egui::UiBuilder::new().scope_id(egui::Id::unique("np-header-tabs")).max_rect(row2).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    tabs.spacing_mut().item_spacing.x = 6.0;
+    tab_chips(app, &mut tabs, false, no_lyrics, video_mode, false);
+    // The switch may still take the first row's middle.
+    Rect::NOTHING
 }
 
 /// Whether a header control keeps a little clear of the Song/Video switch at `switch_at`.
@@ -587,7 +665,13 @@ fn clears_switch(control: Rect, switch_at: Option<Rect>) -> bool {
 }
 
 fn quality_pill_font(compact: bool) -> (egui::FontId, f32) {
-    if compact { (theme::regular(11.5), super::titlebar::NOTCH_BUTTON.y) } else { (theme::regular(12.5), 34.0) }
+    if compact {
+        (theme::regular(11.5), super::titlebar::NOTCH_BUTTON.y)
+    } else if super::touch() {
+        (theme::regular(12.5), PHONE_HEADER_ROW)
+    } else {
+        (theme::regular(12.5), 34.0)
+    }
 }
 
 /// How big the quality pill with `label` is.
@@ -957,10 +1041,16 @@ fn fullscreen_progress(app: &mut App, ui: &mut Ui, screen: Rect, px: f32) {
     }
 }
 
+/// One row of the phone's two-row now-playing header: a finger's target tall.
+const PHONE_HEADER_ROW: f32 = 48.0;
+
 /// Header and content rects inside `area`, shared by `behind_panel` and `body`.
-fn np_rects(area: Rect, fullscreen: bool) -> (Rect, Rect) {
+/// On a phone the header is two rows (see `phone_header`), so its controls can
+/// all stay up at a finger's size instead of sliding out on hover.
+fn np_rects(area: Rect, fullscreen: bool, phone: bool) -> (Rect, Rect) {
     let lift = if fullscreen { 0.0 } else { 20.0 - f32::from(super::titlebar::top_margin(20, 44.0)) };
-    let header = Rect::from_min_size(area.min - vec2(0.0, lift), vec2(area.width(), 44.0));
+    let header_h = if phone { PHONE_HEADER_ROW * 2.0 + 8.0 } else { 44.0 };
+    let header = Rect::from_min_size(area.min - vec2(0.0, lift), vec2(area.width(), header_h));
     let content = Rect::from_min_max(pos2(area.left(), header.bottom() + 12.0), area.max);
     (header, content)
 }
@@ -1187,9 +1277,10 @@ fn cover_player(app: &mut App, ui: &mut Ui, track: &crate::model::Track, art: Re
         // In full screen too, where the pointer otherwise goes once it's still.
         super::pointer_hide::keep(&ctx);
     }
-    let quiet = !busy && now - since > super::pointer_hide::STILL_SECS;
+    // Touch: no pointer rests over the cover, so the controls never leave.
+    let quiet = !super::touch() && !busy && now - since > super::pointer_hide::STILL_SECS;
     // Eased in and out, the dimming and the controls together.
-    let shown = theme::anim_bool_soft(&ctx, "np-cover-player", (over || dragging) && !quiet, 0.4);
+    let shown = theme::anim_bool_soft(&ctx, "np-cover-player", (over || dragging || super::touch()) && !quiet, 0.4);
     if over && !quiet {
         // To see the pointer has been still long enough. Busy (paused, say), it never counts
         // as still: nothing to wait for, and a paused song would wake the window 4 times a second.
@@ -1472,7 +1563,8 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
         cover_player(app, ui, track, art, hit, (cr, radius), round, on_art, now);
     }
     // Previous and next on the cover too, for themes that put the transport there. The bar still has them.
-    let near_cover = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| art.contains(p));
+    // Touch counts as always near: no hover to bring them out with.
+    let near_cover = super::touch() || ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| art.contains(p));
     if !player && np.cover_progress && near_cover {
         let status = app.audio.status.clone();
         let total = status.duration().map_or(0.0, |d| d.as_secs_f32());
@@ -1698,7 +1790,8 @@ fn video_stage(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::
         None => video_placeholder(ui, picture, track, radius.nw as f32),
     }
     let cover = named(ui.interact(picture, ui.scope_id().with(("video-playback", &track.id)), Sense::click()), if app.playing() { crate::tr!("ui-pause") } else { crate::tr!("ui-play") }).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let hover = theme::anim_bool(ui.ctx(), ("video-playback-hover", &track.id), cover.hovered(), 0.16);
+    // Touch: the play glyph and corner buttons stay up, dimmer at rest.
+    let hover = theme::anim_bool(ui.ctx(), ("video-playback-hover", &track.id), cover.hovered(), 0.16).max(if super::touch() { 0.55 } else { 0.0 });
     if hover > 0.0 {
         ui.painter().circle_filled(picture.center(), 38.0, theme::shade(0.58 * hover));
         widgets::icon_at(ui, picture.center(), if app.playing() || app.buffering { icon::PAUSE } else { icon::PLAY }, 37.0, theme::with_alpha(Color32::WHITE, hover));
@@ -1711,9 +1804,9 @@ fn video_stage(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::
         app.actions.push(Action::TogglePlay);
     }
     // Picture in picture at the video's top right while it's pointed at, full screen at
-    // its bottom right.
+    // its bottom right. On touch they are always there.
     if ui.rect_contains_pointer(picture) || hover > 0.0 {
-        let over = if ui.rect_contains_pointer(picture) { 1.0 } else { hover };
+        let over = if ui.rect_contains_pointer(picture) || super::touch() { 1.0 } else { hover };
         let pip = pos2(picture.right() - 30.0, picture.top() + 30.0);
         if corner_button(ui, pip, icon::PICTURE_IN_PICTURE, &crate::tr!("player-with-shortcut", action = crate::tr!("player-pip"), key = "Ctrl+M"), over).clicked() {
             app.actions.push(Action::Mini(true));
@@ -1873,7 +1966,8 @@ fn video_fullscreen(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model
         }
     };
     let busy = on_controls || app.seek_drag.is_some() || egui::Popup::is_any_open(&ctx) || !app.playing();
-    let quiet = !busy && now - since > super::pointer_hide::STILL_SECS;
+    // Touch: the controls stay up; there is no pointer to wake them with.
+    let quiet = !super::touch() && !busy && now - since > super::pointer_hide::STILL_SECS;
     let shown = theme::anim_bool(&ctx, "video-full-controls", !quiet, 0.25);
     if !quiet && !busy {
         // To see the pointer has been still long enough. Busy (paused, say), it never counts
@@ -2584,7 +2678,13 @@ pub(super) fn sync_label(k: SyncKind) -> &'static str {
 /// song's timing offset among them, so the header stays clean until you want them. A
 /// round button, or one that fits the window buttons' notch (`compact`). Whether it's open.
 fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics: bool, compact: bool) -> bool {
-    let size = if compact { super::titlebar::NOTCH_BUTTON } else { vec2(34.0, 34.0) };
+    let size = if compact {
+        super::titlebar::NOTCH_BUTTON
+    } else if super::touch() {
+        Vec2::splat(PHONE_HEADER_ROW)
+    } else {
+        vec2(34.0, 34.0)
+    };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let resp = named(resp, crate::tr!("ui-options")).on_hover_cursor(egui::CursorIcon::PointingHand);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
@@ -2593,7 +2693,7 @@ fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics:
         super::titlebar::notch_highlight(ui, rect, h, resp.is_pointer_button_down_on() || open);
         widgets::focus_ring(ui, &resp, rect, super::titlebar::button_radius());
     } else {
-        ui.painter().circle_filled(rect.center(), 17.0, theme::glass(0.09 + 0.07 * h));
+        ui.painter().circle_filled(rect.center(), rect.height() / 2.0, theme::glass(0.09 + 0.07 * h));
     }
     let (gap, dot) = if compact { (5.0, 1.5) } else { (6.0, 1.9) };
     for dx in [-gap, 0.0, gap] {

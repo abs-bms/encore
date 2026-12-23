@@ -27,17 +27,20 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.1.0" "ndk;27.2.12479018"
       - name: Build APK
         env:
-          # A configured secret signs every build with the same key. Without one the
-          # keystore is made fresh in the runner with a random password: a test
-          # signature, good for trying the app, not for updating an installed copy.
+          # The persistent release keystore lives only in these two secrets (the
+          # keystore file base64-encoded, and its password), never in the repo.
+          # Every build signs with the same key, so an installed copy updates in
+          # place. Without them the build fails rather than silently signing with
+          # a fresh ephemeral key that no installed copy would accept.
+          KEYSTORE_B64: ${{ secrets.ENCORE_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ENCORE_KEYSTORE_PASSWORD }}
           WITH_X86_64: ${{ inputs.x86_64 }}
         run: |
-          if [ -z "$KEYSTORE_PASSWORD" ]; then
-            KEYSTORE_PASSWORD="$(head -c 24 /dev/urandom | base64)"
-            echo "::add-mask::$KEYSTORE_PASSWORD"
-            echo "No ENCORE_KEYSTORE_PASSWORD secret: signing with an ephemeral test key."
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "ENCORE_KEYSTORE_B64 / ENCORE_KEYSTORE_PASSWORD secrets are not set; refusing to sign with an ephemeral key." >&2
+            exit 1
           fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > android/ytm-rs.keystore
           export YTM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
           if [ "$WITH_X86_64" = "false" ]; then
             bash android/build.sh
@@ -45,8 +48,8 @@ jobs:
             bash android/build.sh --x86_64
           fi
           VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)"
-          cp android/out/ytm-rs.apk "encore-$VERSION-abs1-arm64.apk"
-          sha256sum "encore-$VERSION-abs1-arm64.apk" > "encore-$VERSION-abs1-arm64.apk.sha256"
+          cp android/out/ytm-rs.apk "encore-$VERSION-abs2-arm64.apk"
+          sha256sum "encore-$VERSION-abs2-arm64.apk" > "encore-$VERSION-abs2-arm64.apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: encore-apk

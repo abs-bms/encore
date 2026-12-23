@@ -141,7 +141,9 @@ pub fn own_row() -> bool {
 }
 
 fn decide(data_dir: &std::path::Path) -> bool {
-    if std::env::var_os("YTM_NATIVE_TITLEBAR").is_some() {
+    // Android has no window to minimize, maximize or close: never the app's title bar,
+    // its notches or its window buttons there.
+    if cfg!(target_os = "android") || std::env::var_os("YTM_NATIVE_TITLEBAR").is_some() {
         return false;
     }
     if cfg!(target_os = "linux") {
@@ -153,7 +155,7 @@ fn decide(data_dir: &std::path::Path) -> bool {
 /// Whether the app draws the title bar itself: on Windows, and on Linux as [`init`]
 /// settled it, unless `YTM_NATIVE_TITLEBAR` asks for the system's.
 pub fn custom() -> bool {
-    *CUSTOM.get_or_init(|| cfg!(windows) && std::env::var_os("YTM_NATIVE_TITLEBAR").is_none())
+    *CUSTOM.get_or_init(|| !cfg!(target_os = "android") && cfg!(windows) && std::env::var_os("YTM_NATIVE_TITLEBAR").is_none())
 }
 
 /// Full screen has no title bar. The app's own full screen (`crate::fullscreen`) goes
@@ -292,7 +294,7 @@ pub fn notch_ui(ui: &mut Ui, side: Side, w: f32) -> Option<Ui> {
 /// Whether the notches are up: the app's own title bar, not classic, not in full screen.
 /// While they are, what goes in them never goes back to its place in the page.
 pub fn notch_shown(ctx: &egui::Context) -> bool {
-    custom() && shown(ctx) && !classic(ctx)
+    !cfg!(target_os = "android") && custom() && shown(ctx) && !classic(ctx)
 }
 
 /// The classic window buttons' corner, the title bar's full height.
@@ -584,6 +586,9 @@ fn window_button_hit(r: Rect, screen: Rect, notch_bottom: f32, close: bool) -> R
 /// The notches, and in the right one minimize, maximize or restore, and close. Last in
 /// the pass, once pages have put what they will in them.
 pub fn window_buttons(ctx: &egui::Context) {
+    if cfg!(target_os = "android") {
+        return;
+    }
     if classic(ctx) {
         return classic_buttons(ctx);
     }

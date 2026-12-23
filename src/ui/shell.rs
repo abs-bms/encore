@@ -2171,7 +2171,8 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     // narrow window's queue floats over it.
     let knob_at = pos2(track_rect.left() + track_rect.width() * if total > 0.0 { pos / total } else { 0.0 }, edge_y + progress_px / 2.0);
     let knob_rect = Rect::from_center_size(knob_at, chrome.progress_thumb_pill.map_or(Vec2::splat(2.0 * chrome.progress_thumb_px), |[w, h]| vec2(w, h)));
-    let always = progress_thumb && app.seek_knob_always && total > 0.0 && !app.queue_float.is_some_and(|q| q.intersects(knob_rect));
+    // Touch: the knob stays up, as there is no hover to reveal it.
+    let always = progress_thumb && (app.seek_knob_always || super::touch()) && total > 0.0 && !app.queue_float.is_some_and(|q| q.intersects(knob_rect));
     let knob_resp = always.then(|| {
         let knob = egui::Area::new(ui.scope_id().with("seek-knob-hit")).order(egui::Order::Middle).constrain(false).fixed_pos(knob_rect.min).show(ui.ctx(), |ui| ui.allocate_rect(knob_rect, Sense::click_and_drag()));
         ui.ctx().move_to_top(knob.response.layer_id);
@@ -2655,7 +2656,8 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
             let rating_size = 19.0;
             let size = rating_size * (1.0 + (chrome.like_hover_scale - 1.0) * lh) * (1.0 + 0.25 * (pop * std::f32::consts::PI).sin());
             // Hidden at rest in some themes, there as soon as the pointer's on the song, and a liked song always shows it.
-            let show_like = !chrome.like_on_hover || liked || on_song || lresp.has_focus();
+            // Touch has no pointer resting on the song, so it stays up there.
+            let show_like = !chrome.like_on_hover || liked || on_song || super::touch() || lresp.has_focus();
             let like_a = theme::anim_bool(ui.ctx(), lresp.id.with("show"), show_like, 0.15);
             let idle = theme::lerp_color(theme::text_dim(), theme::text(), lh);
             let outline = theme::with_alpha(theme::lerp_color(idle, theme::RED, pop), like_a);
@@ -2674,7 +2676,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
             // Hidden at rest with the heart in the same themes; kept while its menu is open.
             let kid = ui.scope_id().with("song-more");
             let open_id = kid.with("open");
-            if !chrome.like_on_hover || on_song || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false)) {
+            if !chrome.like_on_hover || on_song || super::touch() || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false)) {
                 let more = widgets::more_button(ui, kr, kid, crate::tr!("ui-song-options")).on_hover_text(crate::tr!("ui-song-options"));
                 // Up from the bar: below it is the window's edge.
                 widgets::menu_popup(&more).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).align(egui::RectAlign::TOP_START).show(|ui| bar_song_menu(app, ui, t, liked, remove.as_ref()));
@@ -2876,9 +2878,15 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
         let pop_id = ui.scope_id().with("vol-pop");
         let pop = Rect::from_center_size(pos2(vi.center().x, full.top() - 30.0), vec2(140.0, 40.0));
         // Stays open across the gap between icon and popup, and while dragging.
+        // Touch has no hover to open it with: a tap on the icon toggles it instead
+        // (and no longer mutes; the slider itself goes to zero).
         let keep = ui.ctx().pointer_hover_pos().is_some_and(|p| pop.union(vi).expand(4.0).contains(p))
             || ui.input(|i| i.pointer.any_down());
-        let open = mresp.hovered() || (ui.data(|d| d.get_temp::<bool>(pop_id).unwrap_or(false)) && keep);
+        let open = if super::touch() {
+            ui.data(|d| d.get_temp::<bool>(pop_id).unwrap_or(false))
+        } else {
+            mresp.hovered() || (ui.data(|d| d.get_temp::<bool>(pop_id).unwrap_or(false)) && keep)
+        };
         ui.data_mut(|d| d.insert_temp(pop_id, open));
         let a = theme::anim_bool(ui.ctx(), pop_id.with("a"), open, 0.12);
         if a > 0.0 {
@@ -2897,7 +2905,13 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
         }
     }
     if mresp.clicked() {
-        super::mini::toggle_mute(app, ui);
+        if super::touch() && compact_vol {
+            let pop_id = ui.scope_id().with("vol-pop");
+            let open = ui.data(|d| d.get_temp::<bool>(pop_id).unwrap_or(false));
+            ui.data_mut(|d| d.insert_temp(pop_id, !open));
+        } else {
+            super::mini::toggle_mute(app, ui);
+        }
     }
     if let Some(g) = time_g.filter(|_| show_time) {
         let gap = if compact_vol { 4.0 } else { 10.0 };
@@ -2955,7 +2969,7 @@ fn compact_player_bar(app: &mut App, ui: &mut Ui, full: Rect) {
     let side = (full.height() - 20.0).clamp(36.0, 56.0);
     let art = Rect::from_min_size(pos2(full.left() + 12.0, cy - side / 2.0), Vec2::splat(side));
     // The three buttons on the right, each a comfortable finger's width.
-    let button = 44.0;
+    let button = 48.0;
     let next_c = pos2(full.right() - 8.0 - button / 2.0, cy);
     let play_c = next_c - vec2(button, 0.0);
     let prev_c = play_c - vec2(button, 0.0);
