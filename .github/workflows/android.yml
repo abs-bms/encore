@@ -9,7 +9,7 @@ on:
   push:
     branches: ["abs/**"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -50,6 +50,21 @@ jobs:
           VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)"
           cp android/out/ytm-rs.apk "naskusix-$VERSION-abs4-arm64.apk"
           sha256sum "naskusix-$VERSION-abs4-arm64.apk" > "naskusix-$VERSION-abs4-arm64.apk.sha256"
+      - name: Publish GitHub Release (the in-app updater reads it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)"
+          APK="naskusix-$VERSION-abs4-arm64.apk"
+          NOTES=".github/release-notes-$VERSION.md"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$APK" "$APK.sha256" --clobber
+            if [ -f "$NOTES" ]; then gh release edit "v$VERSION" --title "NasKusiX $VERSION" --notes-file "$NOTES"; fi
+          elif [ -f "$NOTES" ]; then
+            gh release create "v$VERSION" "$APK" "$APK.sha256" --target "$GITHUB_SHA" --title "NasKusiX $VERSION" --notes-file "$NOTES"
+          else
+            gh release create "v$VERSION" "$APK" "$APK.sha256" --target "$GITHUB_SHA" --title "NasKusiX $VERSION" --notes "NasKusiX $VERSION untuk Android (arm64). Pasang menimpa versi sebelumnya, data tetap."
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: naskusix-apk
