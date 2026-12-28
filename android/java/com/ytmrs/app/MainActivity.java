@@ -266,6 +266,30 @@ public class MainActivity extends NativeActivity {
         });
     }
 
+    /**
+     * A downloaded update APK (SHA-256 checked by the Rust updater): hand it to the
+     * system installer, which asks the user first. Without the "install unknown
+     * apps" permission for NasKusiX, open that settings page instead; the user
+     * grants it there and taps Install again.
+     */
+    public void installApk(final String path) {
+        runOnUiThread(() -> {
+            java.io.File apk = new java.io.File(path);
+            if (!apk.isFile()) return;
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                Intent settings = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(settings);
+                return;
+            }
+            Uri uri = Uri.parse("content://com.ytmrs.app.files/" + Uri.encode(apk.getName()));
+            Intent install = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+        });
+    }
+
     /** Back from the first page: to the home screen, as other apps go, the music playing on. */
     public void moveToBack() {
         runOnUiThread(() -> moveTaskToBack(true));

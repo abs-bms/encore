@@ -992,7 +992,13 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         if let Some(v) = &ready {
             ui.add_space(6.0);
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
-            let title = if available { crate::tr!("window-update-available") } else { crate::tr!("settings-restart-to-update") };
+            let title = if available {
+                crate::tr!("window-update-available")
+            } else if crate::update::android() {
+                crate::tr!("settings-install-update")
+            } else {
+                crate::tr!("settings-restart-to-update")
+            };
             let mut resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
             if collapsed {
                 resp = resp.on_hover_text(if available { crate::tr!("window-release-available", version = v.as_str()) } else { crate::tr!("window-update-to", version = v.as_str()) });
@@ -1002,7 +1008,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             icon_at(ui, pos2(rect.left() + icon_x, rect.center().y), icon::SPARKLES, 18.0, theme::text());
             if a > 0.0 {
                 ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 17.0), Align2::LEFT_CENTER, title, theme::semibold(13.5), theme::with_alpha(theme::text(), a));
-                ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 35.0), Align2::LEFT_CENTER, format!("Aeri {v}"), theme::regular(12.0), theme::with_alpha(theme::text(), 0.75 * a));
+                ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 35.0), Align2::LEFT_CENTER, format!("{} {v}", crate::update::APP_NAME), theme::regular(12.0), theme::with_alpha(theme::text(), 0.75 * a));
             }
             if resp.clicked() && available {
                 app.notes_dialog = Some(super::notes::NotesDialog { version: v.clone(), ready: true });
@@ -1405,6 +1411,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         let edit = ui.put(
             inner,
             egui::TextEdit::singleline(&mut app.search_text)
+                .id_salt("naskusix-search")
                 .hint_text(egui::RichText::new(hint).color(theme::text_faint()))
                 .font(theme::regular(15.0))
                 .frame(egui::Frame::NONE)

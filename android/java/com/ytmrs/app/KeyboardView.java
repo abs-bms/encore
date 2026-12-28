@@ -76,17 +76,24 @@ final class KeyboardView extends View {
      * some keyboards drop a show that comes while they're still settling.
      */
     void show() {
+        boolean wasWanted = wanted;
         wanted = true;
         if (!hasFocus()) {
             requestFocus();
             imm.restartInput(this);
-        } else {
+        } else if (!wasWanted) {
             forget();
         }
+        // Already wanted and focused (a tap on the field, or anywhere, while typing):
+        // just show. Restarting the input then made some keyboards (Infinix/XOS)
+        // close and ignore the show that followed, leaving the field untypable.
         imm.showSoftInput(this, 0);
         postDelayed(() -> {
             if (wanted && hasFocus()) imm.showSoftInput(this, 0);
         }, 200);
+        postDelayed(() -> {
+            if (wanted && hasFocus()) imm.showSoftInput(this, 0);
+        }, 600);
     }
 
     void hide() {

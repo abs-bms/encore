@@ -4842,6 +4842,7 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                 Some(State::Checking) => tr!("settings-checking-for-updates").to_owned(),
                 Some(State::UpToDate) => tr!("settings-up-to-date", version = crate::update::current_version()),
                 Some(State::Downloading { version, percent }) => tr!("settings-update-downloading", version = version.as_str(), percent = *percent),
+                Some(State::Ready { version, .. }) if crate::update::android() => tr!("settings-update-ready-android", version = version.as_str()),
                 Some(State::Ready { version, .. }) => tr!("settings-update-ready", version = version.as_str()),
                 Some(State::Available { version, .. }) => tr!("settings-update-available", version = version.as_str(), step = crate::update::package_step()),
                 Some(State::RateLimited { until }) => {
@@ -4885,7 +4886,10 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                 return;
             }
             match &state {
-                Some(State::Ready { .. }) => restart = pill(ui, tr!("settings-restart-to-update"), Some(icon::SPARKLES), true).clicked(),
+                Some(State::Ready { .. }) => {
+                    let label = if crate::update::android() { tr!("settings-install-update") } else { tr!("settings-restart-to-update") };
+                    restart = pill(ui, label, Some(icon::SPARKLES), true).clicked();
+                }
                 // A Flatpak has nothing to download: Flatpak updates it.
                 Some(State::Available { url, .. }) if !crate::update::flatpak() => {
                     if pill(ui, tr!("settings-download"), Some(icon::SPARKLES), true).clicked() {

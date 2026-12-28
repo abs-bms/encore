@@ -258,7 +258,10 @@ pub fn take_typed(ctx: &egui::Context) -> Vec<egui::Event> {
 /// Focus can drop for a frame as a field takes it or its suggestions open; hiding then
 /// and showing again had some keyboards (Laban Key) close and ignore the show.
 pub fn keyboard(want: bool, tapped: bool) {
-    const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+    // Longer than a frame's flicker: on some phones (Infinix/XOS) focus drops for
+    // well over 250 ms while suggestions open or the keyboard settles, and a
+    // hide-then-show there closes the keyboard for good.
+    const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(900);
     static STATE: Mutex<(bool, Option<std::time::Instant>)> = Mutex::new((false, None));
     let mut state = STATE.lock().unwrap();
     let (shown, unwanted_since) = &mut *state;
@@ -303,6 +306,19 @@ pub fn night_mode(light: Option<bool>) {
     }
     if let Err(e) = with_activity(|env, activity| env.call_method(activity, "nightMode", "(I)V", &[JValue::Int(mode)]).map(drop)) {
         log::warn!("couldn't set the night mode: {e:#}");
+    }
+}
+
+/// Hands a downloaded update APK to the Android system installer, which asks the
+/// user before installing (MainActivity.installApk). The APK was SHA-256 checked
+/// by the updater before this is called.
+pub fn install_apk(path: &std::path::Path) {
+    let called = with_activity(|env, activity| {
+        let p = env.new_string(path.to_string_lossy().as_ref())?;
+        env.call_method(activity, "installApk", "(Ljava/lang/String;)V", &[(&p).into()]).map(drop)
+    });
+    if let Err(e) = called {
+        log::warn!("couldn't open the installer: {e:#}");
     }
 }
 

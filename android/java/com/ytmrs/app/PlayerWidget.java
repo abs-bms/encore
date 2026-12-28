@@ -27,7 +27,7 @@ public class PlayerWidget extends AppWidgetProvider {
         if (PRESS.equals(intent.getAction())) {
             int code = intent.getIntExtra("code", -1);
             if (MediaService.alive()) {
-                MediaService.nativeMediaEvent(code, 0);
+                MediaService.press(code);
             } else {
                 // The app isn't running (a stale widget): redraw it to open the app instead.
                 update(c);

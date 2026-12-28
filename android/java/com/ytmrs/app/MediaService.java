@@ -47,6 +47,8 @@ public class MediaService extends Service {
     private static String title = "", artist = "", album = "", coverUrl = "";
     private static Bitmap cover;
     private static long length = -1;
+    private static long lastPos = -1;
+    private static long lastPosAt;
     private static int state; // 0 stopped, 1 paused, 2 playing
     private static boolean running;
     private static PowerManager.WakeLock wake;
@@ -73,11 +75,11 @@ public class MediaService extends Service {
 
         session = new MediaSession(app, "ytm-rs");
         session.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { nativeMediaEvent(PLAY, 0); }
-            @Override public void onPause() { nativeMediaEvent(PAUSE, 0); }
-            @Override public void onSkipToNext() { nativeMediaEvent(NEXT, 0); }
-            @Override public void onSkipToPrevious() { nativeMediaEvent(PREVIOUS, 0); }
-            @Override public void onStop() { nativeMediaEvent(STOP, 0); }
+            @Override public void onPlay() { press(PLAY); }
+            @Override public void onPause() { press(PAUSE); }
+            @Override public void onSkipToNext() { press(NEXT); }
+            @Override public void onSkipToPrevious() { press(PREVIOUS); }
+            @Override public void onStop() { press(STOP); }
             @Override public void onSeekTo(long pos) { nativeMediaEvent(SEEK, pos); }
         });
         Intent open = new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -143,6 +145,49 @@ public class MediaService extends Service {
         PlayerWidget.update(app);
     }
 
+    /**
+     * A notification/lock-screen/headset press: tell the Rust side first, then show
+     * the result at once instead of waiting for the app's next frame to report back
+     * (with the screen off that frame can lag, and the button felt dead). The app's
+     * own report follows and corrects this if it disagrees.
+     */
+    static void press(int code) {
+        nativeMediaEvent(code, 0);
+        synchronized (MediaService.class) {
+            if (session == null) return;
+            int shown = code == PLAY ? 2
+                    : code == PAUSE || code == STOP ? 1
+                    : code == TOGGLE ? (state == 2 ? 1 : 2)
+                    : state;
+            if (code == NEXT || code == PREVIOUS) {
+                // The next song isn't known here yet: buffering, at its start.
+                publishState(PlaybackState.STATE_BUFFERING, 0, 0f);
+            } else if (shown != state) {
+                state = shown;
+                publishState(shown == 2 ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                        currentPos(), shown == 2 ? 1f : 0f);
+            }
+            refresh();
+        }
+    }
+
+    private static long currentPos() {
+        if (lastPos < 0) return PlaybackState.PLAYBACK_POSITION_UNKNOWN;
+        long pos = lastPos;
+        if (state == 2) pos += android.os.SystemClock.elapsedRealtime() - lastPosAt;
+        return length > 0 ? Math.min(pos, length) : pos;
+    }
+
+    private static void publishState(int ps, long pos, float speed) {
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
+        session.setPlaybackState(new PlaybackState.Builder()
+                .setActions(actions)
+                .setState(ps, pos, speed)
+                .build());
+    }
+
     static synchronized void setMetadata(String t, String a, String al, String c, long len) {
         if (session == null) return;
         title = t; artist = a; album = al; length = len;
@@ -159,14 +204,10 @@ public class MediaService extends Service {
     static synchronized void setPlayback(int s, long pos) {
         if (session == null) return;
         state = s;
-        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
-                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
-                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
+        lastPos = pos;
+        lastPosAt = android.os.SystemClock.elapsedRealtime();
         int ps = s == 2 ? PlaybackState.STATE_PLAYING : s == 1 ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_STOPPED;
-        session.setPlaybackState(new PlaybackState.Builder()
-                .setActions(actions)
-                .setState(ps, pos < 0 ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : pos, s == 2 ? 1f : 0f)
-                .build());
+        publishState(ps, pos < 0 ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : pos, s == 2 ? 1f : 0f);
         if (s == 2) wake.acquire(); else wake.release();
         if (s == 2 && !hasFocus) {
             hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
@@ -258,14 +299,16 @@ public class MediaService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // The press first: building the notification and (re)starting the foreground
+        // service before it made the buttons feel slow to answer.
+        if (intent != null && ACTION.equals(intent.getAction())) {
+            press(intent.getIntExtra("code", -1));
+        }
         Notification n = build(this);
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         } else {
             startForeground(NOTIFICATION, n);
-        }
-        if (intent != null && ACTION.equals(intent.getAction())) {
-            nativeMediaEvent(intent.getIntExtra("code", -1), 0);
         }
         return START_NOT_STICKY;
     }

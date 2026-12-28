@@ -66,14 +66,16 @@ const ALL_RELEASES: &str = "https://api.github.com/repos/grapedjuice/ytm-rs/rele
 const BY_TAG: &str = "https://api.github.com/repos/grapedjuice/ytm-rs/releases/tags/v";
 #[cfg(not(target_os = "android"))]
 pub const RELEASES: &str = "https://github.com/grapedjuice/ytm-rs/releases";
-// The Android app is Encore, released from its own fork, with its own versions
-// (`YTM_VERSION`, set by android/build.sh from the manifest's versionName).
+// NasKusiX (Android) is released from the abs-bms fork, with its own versions
+// (`YTM_VERSION`, set by android/build.sh from the manifest's versionName). Its
+// updater downloads the release APK, checks its SHA-256, and hands it to the
+// Android system installer, which asks the user before installing.
 #[cfg(target_os = "android")]
-const ALL_RELEASES: &str = "https://api.github.com/repos/exa1t/encore/releases";
+const ALL_RELEASES: &str = "https://api.github.com/repos/abs-bms/encore/releases";
 #[cfg(target_os = "android")]
-const BY_TAG: &str = "https://api.github.com/repos/exa1t/encore/releases/tags/v";
+const BY_TAG: &str = "https://api.github.com/repos/abs-bms/encore/releases/tags/v";
 #[cfg(target_os = "android")]
-pub const RELEASES: &str = "https://github.com/exa1t/encore/releases";
+pub const RELEASES: &str = "https://github.com/abs-bms/encore/releases";
 
 /// The app's name with a version, in the update dialog.
 pub const APP_NAME: &str = if cfg!(target_os = "android") { "NasKusiX" } else { "Aeri" };
@@ -160,6 +162,9 @@ pub fn launch_nightly(saved: Option<&str>, last_version: Option<&str>, current_v
 /// beside the exe, or on Linux `install.sh` its `install.txt`), or on macOS runs from
 /// an app bundle that isn't the portable one, so it's safe to update in place.
 pub fn installed() -> bool {
+    if cfg!(target_os = "android") {
+        return true;
+    }
     if std::env::var_os("YTM_UPDATE_FORCE").is_some() {
         return true;
     }
@@ -251,12 +256,11 @@ fn in_flatpak(info: &Path, pretend: bool) -> bool {
 /// Whether a package manager owns this copy (the .deb, the Arch package, the .rpm or a
 /// Flatpak), or it's an AppImage with no file to replace: it only says a new version is out.
 pub fn packaged() -> bool {
-    android() || flatpak() || deb() || pacman() || rpm() || (appimage() && appimage_file().is_none())
+    flatpak() || deb() || pacman() || rpm() || (appimage() && appimage_file().is_none())
 }
 
-/// The Android app (Encore) is installed from an .apk someone downloads, and can't
-/// replace itself: like the .deb, it only says a new version is out, and links to the
-/// release.
+/// NasKusiX on Android updates from the abs-bms fork's release APKs: downloaded,
+/// SHA-256 checked, then handed to the system installer (see `install`).
 pub fn android() -> bool {
     cfg!(target_os = "android")
 }
@@ -394,6 +398,14 @@ fn find_asset<'a>(release: &'a serde_json::Value, kind: Kind, version: &str, os:
     ASSET_APPS.iter().find_map(|app| {
         let want = asset_name(app, kind, version, os, arch);
         assets.iter().find(|a| a["name"] == want.as_str())
+    })
+}
+
+/// The Android release asset: `naskusix-<version>-abs<n>-arm64.apk` (any `.apk`
+/// for arm64, so the suffix can change without stranding installed copies).
+fn find_apk_asset<'a>(release: &'a serde_json::Value, version: &str) -> Option<&'a serde_json::Value> {
+    release["assets"].as_array()?.iter().find(|a| {
+        a["name"].as_str().is_some_and(|n| n.starts_with("naskusix-") && n.contains(version) && n.ends_with("-arm64.apk"))
     })
 }
 
@@ -773,9 +785,9 @@ impl Updater {
             return Ok(State::UpToDate);
         }
         let version = tag.trim_start_matches('v').to_owned();
-        // A Flatpak or the Android app downloads nothing, so it doesn't wait for an asset (and there's none
-        // for every architecture it may run on): the link is to the release's page.
-        if flatpak() || android() {
+        // A Flatpak downloads nothing, so it doesn't wait for an asset: the link is
+        // to the release's page.
+        if flatpak() {
             log::info!("update: {version} is out");
             return Ok(State::Available { url: format!("{RELEASES}/tag/{tag}"), version });
         }
@@ -783,7 +795,8 @@ impl Updater {
         let (kind, os, arch) = (kind(), std::env::consts::OS, std::env::consts::ARCH);
         // A release published before its installer was built: nothing to install
         // yet, so this isn't an error. The next check picks it up.
-        let Some(asset) = find_asset(&release, kind, &version, os, arch) else {
+        let asset = if android() { find_apk_asset(&release, &version) } else { find_asset(&release, kind, &version, os, arch) };
+        let Some(asset) = asset else {
             log::info!("update: release {tag} has no {} yet", asset_name(ASSET_APPS[0], kind, &version, os, arch));
             return Ok(State::UpToDate);
         };
@@ -831,6 +844,11 @@ impl Updater {
                     anyhow::bail!("{want}'s SHA-256 is {got}, not {sum}");
                 }
             }
+            None if android() => {
+                // An APK handed to the installer is never unverified.
+                let _ = std::fs::remove_file(&path);
+                anyhow::bail!("release {tag} gives no SHA-256 for {want}, so it isn't installed");
+            }
             None => log::warn!("update: release {tag} gives no SHA-256 for {want}, so it isn't checked"),
         }
         // Old downloads are no longer needed.
@@ -843,7 +861,9 @@ impl Updater {
             }
         }
         let unpacked = self.dir.join(format!("ytm-rs-{version}"));
-        let ready = if cfg!(target_os = "macos") && !portable {
+        let ready = if android() {
+            path
+        } else if cfg!(target_os = "macos") && !portable {
             open_dmg(&path, &unpacked)?
         } else if appimage_file().is_some() {
             // The AppImage is the whole app, nothing to unpack.
@@ -861,6 +881,12 @@ impl Updater {
     /// (if `relaunch`) start the updated app.
     pub fn install(&self, relaunch: bool) {
         let State::Ready { installer, .. } = self.state() else { return };
+        #[cfg(target_os = "android")]
+        {
+            let _ = relaunch;
+            crate::platform::install_apk(&installer);
+            return;
+        }
         // An AppImage's binary is in its image, gone once it exits: the image file is
         // what's replaced and started again.
         let exe = appimage_file().unwrap_or_else(|| std::env::current_exe().unwrap_or_default());
@@ -1160,10 +1186,24 @@ fn client() -> anyhow::Result<reqwest::Client> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASSET_APPS, Kind, asset_name, asset_sha256, deb_version, file_sha256, find_asset, in_flatpak, launch_nightly, newer, pacman_package, pick_release, rate_limit_wait, rpm_package, wanted};
+    use super::{ASSET_APPS, Kind, asset_name, asset_sha256, deb_version, file_sha256, find_apk_asset, find_asset, in_flatpak, launch_nightly, newer, pacman_package, pick_release, rate_limit_wait, rpm_package, wanted};
     use reqwest::{StatusCode, header::HeaderMap};
     use serde_json::json;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn apk_asset_is_the_naskusix_arm64_one() {
+        let release = json!({"assets": [
+            {"name": "naskusix-1.2.6-abs4-arm64.apk.sha256"},
+            {"name": "Encore-1.2.6-arm64.apk"},
+            {"name": "naskusix-1.2.6-abs4-arm64.apk", "digest": "sha256:ABC"},
+            {"name": "naskusix-1.2.7-abs5-arm64.apk"},
+        ]});
+        let asset = find_apk_asset(&release, "1.2.6").expect("the 1.2.6 APK");
+        assert_eq!(asset["name"], "naskusix-1.2.6-abs4-arm64.apk");
+        assert_eq!(asset_sha256(asset).as_deref(), Some("abc"));
+        assert!(find_apk_asset(&release, "9.9.9").is_none());
+    }
 
     #[test]
     fn a_rate_limit_ends_when_github_says() {

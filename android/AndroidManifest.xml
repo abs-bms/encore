@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.ytmrs.app"
-    android:versionCode="11"
-    android:versionName="1.2.5">
+    android:versionCode="12"
+    android:versionName="1.2.6">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Updating from Settings: the downloaded APK goes to the system installer,
+         which asks the user before anything installs. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
@@ -68,6 +71,13 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/player_widget" />
         </receiver>
+
+        <!-- Hands the downloaded update APK to the system installer (ApkProvider). -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="com.ytmrs.app.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <service
             android:name=".MediaService"

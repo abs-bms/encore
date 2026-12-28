@@ -439,8 +439,21 @@ impl App {
 
     /// Close the app so the downloaded update installs, then relaunch it.
     pub(super) fn restart_to_update(&mut self, ctx: &egui::Context) {
-        self.restart_for_update = true;
-        self.quit(ctx);
+        // Android: the system installer takes it from here and asks the user;
+        // quitting first would only lose the place (and on_exit may never run).
+        #[cfg(target_os = "android")]
+        {
+            let _ = ctx;
+            if let Some(u) = &self.updater {
+                u.install(true);
+            }
+            return;
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            self.restart_for_update = true;
+            self.quit(ctx);
+        }
     }
 
     /// Close and start again, e.g. so a new proxy setting takes effect.
